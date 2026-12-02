@@ -1,89 +1,111 @@
+
 import os
 import asyncio
 import json
+import hmac
+import hashlib
+import time
+import uuid
+from urllib.parse import parse_qsl
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from aiogram import Bot, Dispatcher
 from aiogram.filters import CommandStart
 from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
+from aiogram.exceptions import TelegramAPIError
 
 TOKEN = os.getenv("BOT_TOKEN")
 APP_URL = os.getenv("APP_URL", "https://melshop.onrender.com")
+ADMIN_ID = os.getenv("ADMIN_ID")
 
 bot = Bot(token=TOKEN) if TOKEN else None
 dp = Dispatcher()
 
 PRODUCTS = [
-    {
-        "id": 1,
-        "name": "FULL 6 SET + секретный подарок",
-        "price": 34,
-        "emoji": "🎁",
-        "image": "/static/products/01_full6_set.jpg",
-        "description": "Полный комплект 6 уровня и секретный подарок."
-    },
-    {
-        "id": 2,
-        "name": "Сопровождение на 10 карту — 10 раз",
-        "price": 250,
-        "emoji": "🛡️",
-        "image": "/static/products/02_escort_10map_10runs.jpg",
-        "description": "10 успешных игр на 10 карте. Гарант 15 млн и подарок."
-    },
-    {
-        "id": 3,
-        "name": "Сопровождение на 5 или 7 карту",
-        "price": 450,
-        "emoji": "💎",
-        "image": "/static/products/03_escort_5or7map.jpg",
-        "description": "Сопровождение на 5 или 7 карту, гарант 10 млн + вещи. Выдаётся FULL 6."
-    },
-    {
-        "id": 4,
-        "name": "Сопровождение на 10 карту — 15 млн + билет",
-        "price": 4200,
-        "emoji": "🎫",
-        "image": "/static/products/04_escort_10map_ticket.jpg",
-        "description": "Сопровождение на 10 карту: 15 млн + билет."
-    },
-    {
-        "id": 5,
-        "name": "Золотой шлем",
-        "price": 20,
-        "emoji": "⛑️",
-        "image": "/static/products/05_gold_helmet.jpg",
-        "description": "Редкий золотой предмет."
-    },
-    {
-        "id": 6,
-        "name": "Золотой рюкзак",
-        "price": 20,
-        "emoji": "🎒",
-        "image": "/static/products/06_gold_backpack.jpg",
-        "description": "Редкий золотой предмет."
-    },
-    {
-        "id": 7,
-        "name": "Золотая МК",
-        "price": 20,
-        "emoji": "🔫",
-        "image": "/static/products/07_gold_mk.jpg",
-        "description": "Золотое оружие из каталога игры."
-    },
-    {
-        "id": 8,
-        "name": "Золотая броня",
-        "price": 22,
-        "emoji": "🦺",
-        "image": "/static/products/08_gold_armor.jpg",
-        "description": "Золотая экипировка."
-    },
+    {"id": 1, "name": "FULL 6 SET + секретный подарок", "price": 34, "emoji": "🎁",
+     "image": "/static/products/01_full6_set.jpg",
+     "description": "Полный комплект 6 уровня и секретный подарок."},
+    {"id": 2, "name": "Сопровождение на 10 карту — 10 раз", "price": 250, "emoji": "🛡️",
+     "image": "/static/products/02_escort_10map_10runs.jpg",
+     "description": "10 успешных игр на 10 карте. Гарант 15 млн и подарок."},
+    {"id": 3, "name": "Сопровождение на 5 или 7 карту", "price": 450, "emoji": "💎",
+     "image": "/static/products/03_escort_5or7map.jpg",
+     "description": "Сопровождение на 5 или 7 карту, гарант 10 млн + вещи. Выдаётся FULL 6."},
+    {"id": 4, "name": "Сопровождение на 10 карту — 15 млн + билет", "price": 4200, "emoji": "🎫",
+     "image": "/static/products/04_escort_10map_ticket.jpg",
+     "description": "Сопровождение на 10 карту: 15 млн + билет."},
+    {"id": 5, "name": "Золотой шлем", "price": 20, "emoji": "⛑️",
+     "image": "/static/products/05_gold_helmet.jpg",
+     "description": "Редкий золотой предмет."},
+    {"id": 6, "name": "Золотой рюкзак", "price": 20, "emoji": "🎒",
+     "image": "/static/products/06_gold_backpack.jpg",
+     "description": "Редкий золотой предмет."},
+    {"id": 7, "name": "Золотая МК", "price": 20, "emoji": "🔫",
+     "image": "/static/products/07_gold_mk.jpg",
+     "description": "Золотое оружие из каталога игры."},
+    {"id": 8, "name": "Золотая броня", "price": 22, "emoji": "🦺",
+     "image": "/static/products/08_gold_armor.jpg",
+     "description": "Золотая экипировка."},
 ]
+
+
+class OrderRequest(BaseModel):
+    items: list[int] = Field(min_length=1, max_length=30)
+    init_data: str = Field(min_length=1, max_length=10000)
+
+
+def verify_telegram_data(init_data: str):
+    if not TOKEN:
+        raise HTTPException(status_code=503, detail="Бот не настроен")
+
+    try:
+        data = dict(parse_qsl(init_data, keep_blank_values=True))
+        received_hash = data.pop("hash", None)
+
+        if not received_hash:
+            raise ValueError("Нет подписи")
+
+        check_string = "\n".join(
+            f"{key}={value}" for key, value in sorted(data.items())
+        )
+
+        secret_key = hmac.new(
+            b"WebAppData",
+            TOKEN.encode(),
+            hashlib.sha256
+        ).digest()
+
+        calculated_hash = hmac.new(
+            secret_key,
+            check_string.encode(),
+            hashlib.sha256
+        ).hexdigest()
+
+        if not hmac.compare_digest(calculated_hash, received_hash):
+            raise ValueError("Неверная подпись")
+
+        auth_date = int(data.get("auth_date", "0"))
+
+        if auth_date > time.time() + 60 or time.time() - auth_date > 86400:
+            raise ValueError("Данные устарели")
+
+        user = json.loads(data["user"])
+        if not user.get("id"):
+            raise ValueError("Нет пользователя")
+
+        return user
+
+    except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+        raise HTTPException(
+            status_code=401,
+            detail="Не удалось проверить данные Telegram. Открой магазин заново."
+        )
 
 
 @dp.message(CommandStart())
@@ -115,14 +137,78 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+
 PROJECT_DIR = Path(__file__).resolve().parent
 STATIC_DIR = PROJECT_DIR / "static"
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+@app.post("/api/order")
+async def create_order(order: OrderRequest):
+    if not bot:
+        raise HTTPException(status_code=503, detail="Бот не запущен")
+
+    try:
+        admin_id = int(ADMIN_ID)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=500, detail="Не настроен ADMIN_ID")
+
+    user = verify_telegram_data(order.init_data)
+
+    products_by_id = {product["id"]: product for product in PRODUCTS}
+
+    if any(item_id not in products_by_id for item_id in order.items):
+        raise HTTPException(status_code=400, detail="Неизвестный товар")
+
+    total = 0
+    counts = {}
+
+    for item_id in order.items:
+        counts[item_id] = counts.get(item_id, 0) + 1
+
+    lines = []
+    for item_id, quantity in counts.items():
+        product = products_by_id[item_id]
+        subtotal = product["price"] * quantity
+        total += subtotal
+        lines.append(
+            f'{product["emoji"]} {product["name"]} × {quantity} — {subtotal} ₽'
+        )
+
+    order_id = uuid.uuid4().hex[:8].upper()
+    first_name = user.get("first_name", "Не указано")
+    last_name = user.get("last_name", "")
+    username = user.get("username")
+    telegram_id = user["id"]
+
+    buyer = f"{first_name} {last_name}".strip()
+    if username:
+        buyer += f"\nUsername: @{username}"
+
+    text = (
+        f"💜 НОВЫЙ ЗАКАЗ melShop\n"
+        f"Номер: #{order_id}\n\n"
+        f"👤 Покупатель: {buyer}\n"
+        f"Telegram ID: {telegram_id}\n\n"
+        f"🛒 Заказ:\n" + "\n".join(lines) +
+        f"\n\n💰 Итого: {total} ₽"
+    )
+
+    try:
+        await bot.send_message(admin_id, text)
+    except TelegramAPIError:
+        raise HTTPException(
+            status_code=502,
+            detail="Не удалось отправить заказ. Попробуй позже."
+        )
+
+    return {"ok": True, "order_id": order_id}
+
+
 @app.get("/", response_class=HTMLResponse)
 async def home():
     products_json = json.dumps(PRODUCTS, ensure_ascii=False)
+
     html = r"""
 <!DOCTYPE html>
 <html lang="ru">
@@ -165,6 +251,7 @@ button {
     color: white; font-weight: bold; background: linear-gradient(90deg, #963cff, #6224b5);
     cursor: pointer;
 }
+button:disabled { opacity: .6; cursor: wait; }
 button:active { transform: scale(.97); }
 .details-button { margin-bottom: 8px; background: #43245e; border: 1px solid #a66be0; }
 .cart {
@@ -180,6 +267,7 @@ button:active { transform: scale(.97); }
 #message {
     display: none; margin-top: 16px; padding: 14px; border-radius: 14px;
     background: #38234c; border: 1px solid #a45bff; line-height: 1.5;
+    white-space: pre-line;
 }
 .modal {
     display: none; position: fixed; inset: 0; z-index: 10; padding: 18px;
@@ -217,7 +305,7 @@ footer { text-align: center; color: #a88dbd; padding: 28px 0 12px; font-size: 12
     <p>Количество товаров: <b id="count">0</b></p>
     <div id="cartItems"><p>Корзина пока пуста</p></div>
     <div class="total">Итого: <span id="total">0</span> ₽</div>
-    <button onclick="checkout()">Оформить заказ 💜</button>
+    <button id="checkoutButton" onclick="checkout()">Оформить заказ 💜</button>
     <button class="secondary" onclick="clearCart()">Очистить корзину</button>
 </section>
 
@@ -331,24 +419,57 @@ function showMessage(text) {
     box.textContent = text;
 }
 
-function checkout() {
+async function checkout() {
     if (cart.length === 0) {
         showMessage("Сначала добавь товар в корзину 💜");
         return;
     }
 
-    const total = cart.reduce((sum, item) => sum + item.price, 0);
-    const details = cart.map(item => item.name + " — " + item.price + " ₽").join("\n");
-    const message = "Демонстрация заказа melShop 💜\n\n" + details + "\n\nИтого: " + total + " ₽";
+    if (!tg || !tg.initData) {
+        showMessage("Открой магазин через кнопку в Telegram, чтобы оформить заказ.");
+        return;
+    }
 
-    if (tg && tg.showPopup) {
-        tg.showPopup({
-            title: "Твой заказ",
-            message: message,
-            buttons: [{type: "ok", text: "Понятно"}]
+    const button = document.getElementById("checkoutButton");
+    button.disabled = true;
+    button.textContent = "Отправляем заказ...";
+
+    try {
+        const response = await fetch("/api/order", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+                items: cart.map(item => item.id),
+                init_data: tg.initData
+            })
         });
-    } else {
-        showMessage(message);
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.detail || "Не удалось отправить заказ");
+        }
+
+        cart = [];
+        updateCart();
+
+        const successText = "Заказ #" + result.order_id +
+            " отправлен! 💜 Скоро с тобой свяжутся.";
+
+        showMessage(successText);
+
+        if (tg.showPopup) {
+            tg.showPopup({
+                title: "Заказ отправлен!",
+                message: successText,
+                buttons: [{type: "ok", text: "Отлично"}]
+            });
+        }
+    } catch (error) {
+        showMessage("Ошибка: " + error.message);
+    } finally {
+        button.disabled = false;
+        button.textContent = "Оформить заказ 💜";
     }
 }
 
