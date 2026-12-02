@@ -148,4 +148,4 @@ async def home():
 
 @app.get("/health")
 async def health():
-    return {{"status": "ok", "shop": "melShop"}}
+    return {"status": "ok", "shop": "melShop"}
