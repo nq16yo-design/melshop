@@ -1,3 +1,4 @@
+
 import os
 import asyncio
 import json
@@ -81,7 +82,7 @@ PRODUCTS = [
         "price": 22,
         "emoji": "🦺",
         "image": "/static/products/08_gold_armor.jpg",
-        "description": "Золотая экипировка."
+        "description": "Редкая золотая экипировка."
     },
 ]
 
@@ -107,11 +108,13 @@ async def lifespan(app: FastAPI):
     task = None
     if bot:
         task = asyncio.create_task(dp.start_polling(bot))
-    yield
-    if task:
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
-        await bot.session.close()
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            await bot.session.close()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -128,17 +131,117 @@ async def home():
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#160923">
 <title>melShop 💜</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 * { box-sizing: border-box; }
+html, body { min-height: 100%; }
 body {
     margin: 0; padding: 16px; color: #fff;
     background: radial-gradient(circle at top, #54217c 0, transparent 42%), #100817;
     font-family: Arial, sans-serif;
 }
+
+/* Purple Liquid Glass launch screen */
+#splash {
+    position: fixed; inset: 0; z-index: 99999;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    overflow: hidden; background:
+      radial-gradient(ellipse at 50% 42%, #542080 0%, #241035 42%, #0c0613 100%);
+    opacity: 1; visibility: visible;
+    transition: opacity .75s ease, visibility .75s ease;
+}
+#splash.splash-hidden {
+    opacity: 0; visibility: hidden; pointer-events: none;
+}
+.splash-glow {
+    position: absolute; width: 270px; height: 270px; border-radius: 50%;
+    background: #9b3cff; filter: blur(90px); opacity: .36;
+    animation: glowPulse 2.2s ease-in-out infinite alternate;
+}
+.splash-orb {
+    position: relative; width: 142px; height: 142px; border-radius: 50%;
+    background:
+      radial-gradient(circle at 31% 25%, #fff 0%, #edcaff 5%, #bd70ff 18%,
+      #8736e8 42%, #4b168f 68%, #210b3b 100%);
+    box-shadow: 0 0 25px #c77aff, 0 0 65px #8c35e9,
+      inset -13px -17px 28px #160626aa, inset 10px 10px 22px #ffffff55;
+    animation: orbFloat 2.4s ease-in-out infinite, orbTurn 8s linear infinite;
+}
+.splash-orb::before {
+    content: ""; position: absolute; inset: 12px 18px auto auto;
+    width: 39px; height: 21px; border-radius: 50%;
+    background: #fff9; filter: blur(7px); transform: rotate(-35deg);
+}
+.splash-orbit {
+    position: absolute; width: 205px; height: 205px; border-radius: 50%;
+    border: 1px solid #d7a0ff66; transform: rotateX(68deg);
+    box-shadow: 0 0 16px #a64cff44;
+    animation: orbitSpin 5s linear infinite;
+}
+.splash-orbit::after {
+    content: ""; position: absolute; top: 17px; left: 26px;
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #f1d4ff; box-shadow: 0 0 13px 4px #c16bff;
+}
+.splash-title {
+    position: relative; margin-top: 45px; font-size: 36px; font-weight: 900;
+    letter-spacing: 3px; color: #fff;
+    text-shadow: 0 0 10px #d7a2ff, 0 0 28px #9d42ff;
+}
+.splash-subtitle {
+    position: relative; margin-top: 8px; color: #e2c5ff;
+    font-size: 12px; letter-spacing: 3px; text-transform: uppercase;
+}
+.splash-loading {
+    position: relative; width: 150px; height: 3px; margin-top: 31px;
+    border-radius: 9px; overflow: hidden; background: #ffffff25;
+}
+.splash-loading::after {
+    content: ""; display: block; height: 100%; width: 45%;
+    border-radius: inherit; background: #e7c4ff;
+    box-shadow: 0 0 12px #c477ff;
+    animation: loadingRun 1.25s ease-in-out infinite;
+}
+.splash-particle {
+    position: absolute; width: 4px; height: 4px; border-radius: 50%;
+    background: #eedaff; box-shadow: 0 0 12px 3px #a94cff;
+    animation: particleDrift 3.5s ease-in-out infinite;
+}
+.splash-particle:nth-child(1) { left: 16%; top: 27%; animation-delay: -.4s; }
+.splash-particle:nth-child(2) { left: 78%; top: 22%; animation-delay: -1.5s; }
+.splash-particle:nth-child(3) { left: 24%; top: 70%; animation-delay: -2.2s; }
+.splash-particle:nth-child(4) { left: 83%; top: 68%; animation-delay: -.9s; }
+.splash-particle:nth-child(5) { left: 50%; top: 15%; animation-delay: -2.8s; }
+.splash-particle:nth-child(6) { left: 10%; top: 52%; animation-delay: -1.8s; }
+
+@keyframes orbFloat {
+    0%,100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-10px) scale(1.035); }
+}
+@keyframes orbTurn {
+    from { filter: hue-rotate(0deg); }
+    to { filter: hue-rotate(12deg); }
+}
+@keyframes orbitSpin {
+    from { transform: rotateX(68deg) rotateZ(0); }
+    to { transform: rotateX(68deg) rotateZ(360deg); }
+}
+@keyframes glowPulse {
+    from { transform: scale(.85); opacity: .25; }
+    to { transform: scale(1.15); opacity: .48; }
+}
+@keyframes loadingRun {
+    from { transform: translateX(-110%); }
+    to { transform: translateX(340%); }
+}
+@keyframes particleDrift {
+    0%,100% { transform: translateY(0) scale(.7); opacity: .35; }
+    50% { transform: translateY(-22px) scale(1.35); opacity: 1; }
+}
+
 header {
     padding: 28px 16px; text-align: center; border-radius: 25px;
     background: linear-gradient(135deg, #913cff, #32104f);
@@ -195,6 +298,7 @@ button:active { transform: scale(.97); }
 .modal-box p { color: #e0c9f5; line-height: 1.5; }
 .close-button { margin-top: 8px; background: #49305d; }
 footer { text-align: center; color: #a88dbd; padding: 28px 0 12px; font-size: 12px; }
+
 @media (max-width: 350px) {
     body { padding: 10px; }
     .grid { gap: 8px; }
@@ -204,6 +308,22 @@ footer { text-align: center; color: #a88dbd; padding: 28px 0 12px; font-size: 12
 </style>
 </head>
 <body>
+
+<div id="splash" aria-label="Загрузка melShop">
+    <div class="splash-glow"></div>
+    <span class="splash-particle"></span>
+    <span class="splash-particle"></span>
+    <span class="splash-particle"></span>
+    <span class="splash-particle"></span>
+    <span class="splash-particle"></span>
+    <span class="splash-particle"></span>
+    <div class="splash-orbit"></div>
+    <div class="splash-orb"></div>
+    <div class="splash-title">melShop</div>
+    <div class="splash-subtitle">Metro Royale Store</div>
+    <div class="splash-loading"></div>
+</div>
+
 <header>
     <h1>melShop 💜</h1>
     <p>Твой магазин Metro Royale</p>
@@ -242,6 +362,14 @@ const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : 
 if (tg) { tg.ready(); tg.expand(); }
 
 let cart = [];
+
+function hideSplash() {
+    const splash = document.getElementById("splash");
+    if (splash) {
+        splash.classList.add("splash-hidden");
+        window.setTimeout(() => splash.remove(), 850);
+    }
+}
 
 function renderProducts() {
     document.getElementById("products").innerHTML = PRODUCTS.map(product => `
@@ -338,8 +466,8 @@ function checkout() {
     }
 
     const total = cart.reduce((sum, item) => sum + item.price, 0);
-    const details = cart.map(item => item.name + " — " + item.price + " ₽").join("\n");
-    const message = "Демонстрация заказа melShop 💜\n\n" + details + "\n\nИтого: " + total + " ₽";
+    const details = cart.map(item => item.name + " — " + item.price + " ₽").join("\\n");
+    const message = "Демонстрация заказа melShop 💜\\n\\n" + details + "\\n\\nИтого: " + total + " ₽";
 
     if (tg && tg.showPopup) {
         tg.showPopup({
@@ -354,6 +482,9 @@ function checkout() {
 
 renderProducts();
 updateCart();
+
+/* Заставка остаётся на экране 2,6 секунды */
+window.setTimeout(hideSplash, 2600);
 </script>
 </body>
 </html>
@@ -363,4 +494,4 @@ updateCart();
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "shop": "melShop"}
+    return {"status": "ok"}
